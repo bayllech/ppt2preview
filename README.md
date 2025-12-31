@@ -5,6 +5,7 @@
 ## 功能特点
 
 - 📤 支持拖拽上传 PPT 文件
+- 📦 支持批量转换（多文件上传）
 - 🖼️ 自动提取所有幻灯片
 - 🎨 智能布局：顶部封面大图 + 3列网格预览
 - ⬇️ 一键下载高清预览图
@@ -148,3 +149,12 @@ ppt2preview/
 ## 开源协议
 
 ISC
+
+## 运行时清理配置（可选）
+
+为避免 `output/`、`uploads/` 长期堆积占用磁盘，后端默认会按 TTL 定期清理旧文件。
+
+- `OUTPUT_TTL_MINUTES`：文件保留分钟数，默认 `60`
+- `OUTPUT_CLEAN_INTERVAL_MINUTES`：清理间隔分钟数，默认 `10`
+- `OUTPUT_CLEAR_ON_START`：是否启动时直接清空 `output/` 与 `uploads/`，默认 `false`
+- `TASK_CONCURRENCY`：转换任务并发数（批量上传会排队执行），默认 `1`

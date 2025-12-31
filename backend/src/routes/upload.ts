@@ -3,6 +3,7 @@ import multer from 'multer'
 import path from 'path'
 import { v4 as uuidv4 } from 'uuid'
 import { fileURLToPath } from 'url'
+import { taskQueue } from '../services/taskQueue.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -63,12 +64,44 @@ router.post('/', upload.single('file'), async (req, res) => {
 
     // 异步处理PPT转换（不阻塞响应）
     const { processPPT } = await import('../services/pptProcessor.js')
-    processPPT(taskId, req.file.path, req.file.originalname).catch(error => {
-      console.error('处理PPT时出错:', error)
+    taskQueue.enqueue(async () => {
+      await processPPT(taskId, req.file!.path, req.file!.originalname)
     })
 
   } catch (error: any) {
     console.error('上传错误:', error)
+    res.status(500).json({ error: '上传失败', message: error.message })
+  }
+})
+
+// 批量上传（一次提交多个PPTX，返回多个任务ID）
+router.post('/batch', upload.array('files'), async (req, res) => {
+  try {
+    const files = req.files as Express.Multer.File[] | undefined
+    if (!files || files.length === 0) {
+      return res.status(400).json({ error: '没有上传文件' })
+    }
+
+    const tasks = files.map((f) => ({
+      taskId: uuidv4(),
+      originalName: f.originalname,
+      path: f.path,
+    }))
+
+    res.json({
+      success: true,
+      tasks: tasks.map(t => ({ taskId: t.taskId, filename: t.originalName })),
+      message: `文件上传成功，已加入队列（共${tasks.length}个任务）`,
+    })
+
+    const { processPPT } = await import('../services/pptProcessor.js')
+    for (const t of tasks) {
+      taskQueue.enqueue(async () => {
+        await processPPT(t.taskId, t.path, t.originalName)
+      })
+    }
+  } catch (error: any) {
+    console.error('批量上传错误:', error)
     res.status(500).json({ error: '上传失败', message: error.message })
   }
 })

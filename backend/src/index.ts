@@ -4,6 +4,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import uploadRoutes from './routes/upload.js'
 import previewRoutes from './routes/preview.js'
+import { startOutputCleaner } from './services/outputCleaner.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -33,6 +34,23 @@ app.use('/output', express.static(path.join(__dirname, '../../output'), {
 // 路由
 app.use('/upload', uploadRoutes)
 app.use('/status', previewRoutes)
+
+// output/uploads 目录清理：
+// - 默认按TTL定期清理（避免磁盘无限增长）
+// - 可选在启动时清空（适合本地工具场景）
+const OUTPUT_DIR = path.join(__dirname, '../../output')
+const UPLOADS_DIR = path.join(__dirname, '../../uploads')
+const OUTPUT_CLEAR_ON_START = process.env.OUTPUT_CLEAR_ON_START === 'true'
+const OUTPUT_TTL_MINUTES = Number.parseInt(process.env.OUTPUT_TTL_MINUTES || '60', 10)
+const OUTPUT_CLEAN_INTERVAL_MINUTES = Number.parseInt(process.env.OUTPUT_CLEAN_INTERVAL_MINUTES || '10', 10)
+
+startOutputCleaner({
+  outputDir: OUTPUT_DIR,
+  uploadsDir: UPLOADS_DIR,
+  clearOnStart: OUTPUT_CLEAR_ON_START,
+  ttlMs: Math.max(1, OUTPUT_TTL_MINUTES) * 60 * 1000,
+  intervalMs: Math.max(1, OUTPUT_CLEAN_INTERVAL_MINUTES) * 60 * 1000,
+})
 
 // 健康检查
 app.get('/health', (req, res) => {

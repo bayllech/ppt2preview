@@ -1,9 +1,6 @@
 import { useState, useRef, useCallback } from 'react'
 import './App.css'
 
-// 状态类型定义
-type UploadState = 'idle' | 'uploading' | 'processing' | 'completed' | 'error'
-
 interface SlidePreview {
   id: string
   url: string
@@ -19,109 +16,185 @@ interface ProcessingResult {
   gridColumns?: number
 }
 
+type JobState = 'uploading' | 'processing' | 'completed' | 'error'
+
+interface Job {
+  id: string
+  fileName: string
+  state: JobState
+  progress: number
+  taskId?: string
+  result?: ProcessingResult
+  errorMessage?: string
+}
+
+const API_BASE = 'http://localhost:3001'
+
+function createId(): string {
+  try {
+    return crypto.randomUUID()
+  } catch {
+    return `${Date.now()}-${Math.random().toString(16).slice(2)}`
+  }
+}
+
 function App() {
-  const [state, setState] = useState<UploadState>('idle')
-  const [file, setFile] = useState<File | null>(null)
-  const [progress, setProgress] = useState(0)
-  const [result, setResult] = useState<ProcessingResult | null>(null)
-  const [errorMessage, setErrorMessage] = useState<string>('')
+  const [jobs, setJobs] = useState<Job[]>([])
+  const [activeJobId, setActiveJobId] = useState<string | null>(null)
+  const [globalErrorMessage, setGlobalErrorMessage] = useState<string>('')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dragCounterRef = useRef(0)
+  const progressTimersRef = useRef<Map<string, number>>(new Map())
+
+  const activeJob = jobs.find(j => j.id === activeJobId) ?? jobs[0] ?? null
+  const activeResult = activeJob?.result ?? null
 
   // 预览展示（前端布局）与“下载预览图”（后端合成大图）必须保持一致的列数，
   // 这里优先使用后端返回的 gridColumns，避免响应式断点导致下载与预览不一致。
-  const gridColumns = result ? (result.gridColumns ?? (result.totalCount >= 13 ? 4 : 3)) : 3
+  const gridColumns = activeResult ? (activeResult.gridColumns ?? (activeResult.totalCount >= 13 ? 4 : 3)) : 3
   const gridColumnsClass = gridColumns === 4 ? 'md:grid-cols-4' : 'md:grid-cols-3'
 
-  // 处理文件选择
-  const handleFileSelect = useCallback((selectedFile: File) => {
-    if (!selectedFile.name.endsWith('.pptx')) {
-      setErrorMessage('请选择 .pptx 格式的文件')
-      setState('error')
-      return
-    }
-    setFile(selectedFile)
-    setErrorMessage('')
-    uploadFile(selectedFile)
+  const updateJob = useCallback((jobId: string, patch: Partial<Job>) => {
+    setJobs(prev => prev.map(j => (j.id === jobId ? { ...j, ...patch } : j)))
   }, [])
 
-  // 上传文件
-  const uploadFile = async (file: File) => {
-    setState('uploading')
-    setProgress(0)
-
-    const formData = new FormData()
-    formData.append('file', file)
-
-    try {
-      // 模拟上传进度
-      const progressInterval = setInterval(() => {
-        setProgress(prev => {
-          if (prev >= 90) {
-            clearInterval(progressInterval)
-            return 90
-          }
-          return prev + 10
-        })
-      }, 200)
-
-      const response = await fetch('http://localhost:3001/upload', {
-        method: 'POST',
-        body: formData,
-      })
-
-      clearInterval(progressInterval)
-
-      if (!response.ok) {
-        throw new Error('上传失败')
-      }
-
-      const data = await response.json()
-      setState('processing')
-      setProgress(95)
-
-      // 轮询处理结果
-      pollResult(data.taskId)
-
-    } catch (error) {
-      setErrorMessage('上传失败，请重试')
-      setState('error')
-      setProgress(0)
+  const stopProgressTimer = useCallback((jobId: string) => {
+    const timers = progressTimersRef.current
+    const timerId = timers.get(jobId)
+    if (timerId) {
+      clearInterval(timerId)
+      timers.delete(jobId)
     }
-  }
+  }, [])
 
-  // 轮询处理结果
-  const pollResult = async (taskId: string) => {
-    const maxAttempts = 60
+  const startUploadProgress = useCallback((jobId: string) => {
+    stopProgressTimer(jobId)
+    updateJob(jobId, { progress: 0 })
+
+    const timerId = window.setInterval(() => {
+      setJobs(prev => prev.map(j => {
+        if (j.id !== jobId) return j
+        if (j.state !== 'uploading') return j
+        const next = Math.min(90, j.progress + 10)
+        return { ...j, progress: next }
+      }))
+    }, 200)
+
+    progressTimersRef.current.set(jobId, timerId)
+  }, [stopProgressTimer, updateJob])
+
+  const pollResult = useCallback((jobId: string, taskId: string) => {
+    const maxAttempts = 6 * 60 // 最长约6分钟（每秒一次）
     let attempts = 0
 
     const poll = async () => {
       try {
-        const response = await fetch(`http://localhost:3001/status/${taskId}`)
+        const response = await fetch(`${API_BASE}/status/${taskId}`)
         const data = await response.json()
 
         if (data.status === 'completed') {
-          setProgress(100)
-          setResult(data.result)
-          setState('completed')
-        } else if (data.status === 'failed') {
-          setErrorMessage(data.error || '处理失败')
-          setState('error')
-        } else if (attempts < maxAttempts) {
-          attempts++
-          setTimeout(poll, 1000)
-        } else {
-          setErrorMessage('处理超时')
-          setState('error')
+          updateJob(jobId, { progress: 100, state: 'completed', result: data.result })
+          setActiveJobId(prev => prev ?? jobId)
+          return
         }
-      } catch (error) {
-        setErrorMessage('获取结果失败')
-        setState('error')
+        if (data.status === 'failed') {
+          updateJob(jobId, { state: 'error', errorMessage: data.error || '处理失败' })
+          setActiveJobId(prev => prev ?? jobId)
+          return
+        }
+
+        if (attempts < maxAttempts) {
+          attempts++
+          window.setTimeout(poll, 1000)
+          return
+        }
+
+        updateJob(jobId, { state: 'error', errorMessage: '处理超时' })
+        setActiveJobId(prev => prev ?? jobId)
+      } catch {
+        updateJob(jobId, { state: 'error', errorMessage: '获取结果失败' })
+        setActiveJobId(prev => prev ?? jobId)
       }
     }
 
     poll()
-  }
+  }, [updateJob])
+
+  const uploadSingle = useCallback(async (jobId: string, file: File) => {
+    startUploadProgress(jobId)
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+
+      const response = await fetch(`${API_BASE}/upload`, { method: 'POST', body: formData })
+      stopProgressTimer(jobId)
+
+      if (!response.ok) throw new Error('上传失败')
+      const data = await response.json()
+
+      updateJob(jobId, { state: 'processing', progress: 95, taskId: data.taskId })
+      pollResult(jobId, data.taskId)
+    } catch {
+      stopProgressTimer(jobId)
+      updateJob(jobId, { state: 'error', progress: 0, errorMessage: '上传失败，请重试' })
+      setActiveJobId(prev => prev ?? jobId)
+    }
+  }, [pollResult, startUploadProgress, stopProgressTimer, updateJob])
+
+  const uploadBatch = useCallback(async (jobIds: string[], files: File[]) => {
+    jobIds.forEach(startUploadProgress)
+    try {
+      const formData = new FormData()
+      for (const f of files) formData.append('files', f)
+
+      const response = await fetch(`${API_BASE}/upload/batch`, { method: 'POST', body: formData })
+      jobIds.forEach(stopProgressTimer)
+
+      if (!response.ok) throw new Error('上传失败')
+      const data = await response.json()
+      const tasks: Array<{ taskId: string; filename: string }> = data.tasks || []
+
+      tasks.forEach((t, index) => {
+        const jobId = jobIds[index]
+        if (!jobId) return
+        updateJob(jobId, { state: 'processing', progress: 95, taskId: t.taskId })
+        pollResult(jobId, t.taskId)
+      })
+    } catch {
+      jobIds.forEach((jobId) => {
+        stopProgressTimer(jobId)
+        updateJob(jobId, { state: 'error', progress: 0, errorMessage: '批量上传失败，请重试' })
+      })
+      setActiveJobId(prev => prev ?? jobIds[0] ?? null)
+    }
+  }, [pollResult, startUploadProgress, stopProgressTimer, updateJob])
+
+  const handleFilesSelect = useCallback((files: File[]) => {
+    if (files.length === 0) return
+    const invalid = files.find(f => !f.name.endsWith('.pptx'))
+    if (invalid) {
+      setGlobalErrorMessage('请选择 .pptx 格式的文件')
+      return
+    }
+
+    setGlobalErrorMessage('')
+
+    const newJobs: Job[] = files.map((f) => ({
+      id: createId(),
+      fileName: f.name,
+      state: 'uploading',
+      progress: 0,
+    }))
+
+    setJobs(newJobs)
+    setActiveJobId(newJobs[0]?.id ?? null)
+
+    if (files.length === 1) {
+      uploadSingle(newJobs[0].id, files[0])
+      return
+    }
+    uploadBatch(newJobs.map(j => j.id), files)
+  }, [uploadBatch, uploadSingle])
 
   // 处理拖拽事件
   const handleDragEnter = (e: React.DragEvent) => {
@@ -146,28 +219,28 @@ function App() {
     e.stopPropagation()
     dragCounterRef.current = 0
 
-    const droppedFile = e.dataTransfer.files[0]
-    if (droppedFile) {
-      handleFileSelect(droppedFile)
-    }
+    const droppedFiles = Array.from(e.dataTransfer.files || [])
+    handleFilesSelect(droppedFiles)
   }
 
   // 下载预览图 - 直接打开图片URL在新标签页，然后用户可以右键保存
-  const downloadPreview = () => {
-    if (result?.previewUrl) {
-      // 添加时间戳确保获取最新图片
-      const url = `http://localhost:3001${result.previewUrl}?t=${Date.now()}`
+  const downloadPreview = (job: Job | null) => {
+    if (job?.result?.previewUrl) {
+      const url = `${API_BASE}${job.result.previewUrl}?t=${Date.now()}`
       window.open(url, '_blank')
     }
   }
 
   // 重置状态
   const reset = () => {
-    setState('idle')
-    setFile(null)
-    setProgress(0)
-    setResult(null)
-    setErrorMessage('')
+    for (const [, timerId] of progressTimersRef.current.entries()) {
+      clearInterval(timerId)
+    }
+    progressTimersRef.current.clear()
+
+    setJobs([])
+    setActiveJobId(null)
+    setGlobalErrorMessage('')
     if (fileInputRef.current) {
       fileInputRef.current.value = ''
     }
@@ -202,7 +275,7 @@ function App() {
 
         {/* 主要内容区域 */}
         <main>
-          {state === 'idle' && (
+          {jobs.length === 0 && (
             <div className="glass-card rounded-3xl p-8 md:p-12">
               {/* 上传区域 */}
               <div
@@ -217,10 +290,11 @@ function App() {
                   ref={fileInputRef}
                   type="file"
                   accept=".pptx"
+                  multiple
                   className="hidden"
                   onChange={(e) => {
-                    const selectedFile = e.target.files?.[0]
-                    if (selectedFile) handleFileSelect(selectedFile)
+                    const selectedFiles = Array.from(e.target.files || [])
+                    handleFilesSelect(selectedFiles)
                   }}
                 />
 
@@ -247,8 +321,11 @@ function App() {
                 </button>
 
                 <p className="text-slate-400 text-sm mt-6">
-                  仅支持 .pptx 格式，最大 50MB
+                  支持单个或批量上传（.pptx），单文件最大 50MB
                 </p>
+                {globalErrorMessage && (
+                  <p className="text-red-500 text-sm mt-3">{globalErrorMessage}</p>
+                )}
               </div>
 
               {/* 功能说明 */}
@@ -284,79 +361,21 @@ function App() {
             </div>
           )}
 
-          {/* 上传/处理中状态 */}
-          {(state === 'uploading' || state === 'processing') && (
-            <div className="glass-card rounded-3xl p-8 md:p-12 text-center">
-              <div className="w-20 h-20 mx-auto mb-8 relative">
-                <div className="absolute inset-0 rounded-full border-4 border-slate-200" />
-                <div className="absolute inset-0 rounded-full border-4 border-transparent border-t-blue-500 spinner" />
-              </div>
-
-              <h3 className="text-2xl font-semibold text-slate-700 mb-3">
-                {state === 'uploading' ? '正在上传...' : '正在生成预览图...'}
-              </h3>
-
-              <p className="text-slate-400 mb-8">
-                {state === 'uploading' ? '请稍候，文件正在上传中' : '正在处理幻灯片，这可能需要几秒钟'}
-              </p>
-
-              {/* 进度条 */}
-              <div className="max-w-md mx-auto">
-                <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
-                  <div
-                    className="h-full progress-bar rounded-full transition-all duration-300"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
-                <p className="text-slate-500 text-sm mt-3">{progress}%</p>
-              </div>
-
-              {file && (
-                <p className="text-slate-400 text-sm mt-6">
-                  文件: {file.name}
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* 错误状态 */}
-          {state === 'error' && (
-            <div className="glass-card rounded-3xl p-8 md:p-12 text-center">
-              <div className="w-20 h-20 mx-auto mb-8 rounded-full bg-red-100 flex items-center justify-center">
-                <svg className="w-10 h-10 text-red-500" fill="none" viewBox="0 0 24 24" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              </div>
-
-              <h3 className="text-2xl font-semibold text-slate-700 mb-3">
-                出错了
-              </h3>
-
-              <p className="text-red-500 mb-8">{errorMessage}</p>
-
-              <button onClick={reset} className="btn-primary inline-flex items-center gap-2">
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                </svg>
-                重新上传
-              </button>
-            </div>
-          )}
-
-          {/* 完成状态 */}
-          {state === 'completed' && result && (
+          {jobs.length > 0 && (
             <div className="space-y-8">
               {/* 操作栏 */}
               <div className="glass-card rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-green-100 flex items-center justify-center">
-                    <svg className="w-5 h-5 text-green-600" fill="none" viewBox="0 0 24 24" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center">
+                    <svg className="w-5 h-5 text-blue-600" fill="none" viewBox="0 0 24 24" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                     </svg>
                   </div>
                   <div>
-                    <p className="font-semibold text-slate-700">生成成功！</p>
-                    <p className="text-slate-400 text-sm">共 {result.totalCount} 张幻灯片</p>
+                    <p className="font-semibold text-slate-700">批量转换任务</p>
+                    <p className="text-slate-400 text-sm">
+                      共 {jobs.length} 个文件，完成 {jobs.filter(j => j.state === 'completed').length} 个
+                    </p>
                   </div>
                 </div>
 
@@ -370,48 +389,110 @@ function App() {
                     </svg>
                     新的转换
                   </button>
-                  <button
-                    onClick={downloadPreview}
-                    className="btn-primary inline-flex items-center gap-2"
-                  >
-                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                    </svg>
-                    下载预览图
-                  </button>
-                </div>
-              </div>
-
-              {/* 预览区域 */}
-              <div className="glass-card rounded-3xl p-6 md:p-8">
-                <h3 className="text-xl font-semibold text-slate-700 mb-6">预览图效果</h3>
-
-                {/* 封面大图 */}
-                <div className="rounded-2xl overflow-hidden shadow-xl mb-8 bg-white">
-                  <img
-                    src={`http://localhost:3001${result.coverUrl}`}
-                    alt="封面"
-                    className="w-full h-auto"
-                  />
-                </div>
-
-                {/* 幻灯片网格 */}
-                <div className={`grid grid-cols-2 ${gridColumnsClass} gap-4`}>
-                  {result.slides.map((slide, index) => (
-                    <div
-                      key={slide.id}
-                      className="preview-item rounded-xl overflow-hidden shadow-lg bg-white border border-slate-100"
-                      style={{ animationDelay: `${index * 50}ms` }}
+                  {activeJob?.state === 'completed' && (
+                    <button
+                      onClick={() => downloadPreview(activeJob)}
+                      className="btn-primary inline-flex items-center gap-2"
                     >
-                      <img
-                        src={`http://localhost:3001${slide.url}`}
-                        alt={`幻灯片 ${index + 1}`}
-                        className="w-full aspect-video object-cover"
-                      />
-                    </div>
-                  ))}
+                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                      </svg>
+                      下载当前预览图
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {/* 任务列表 */}
+              <div className="glass-card rounded-3xl p-6 md:p-8">
+                <h3 className="text-xl font-semibold text-slate-700 mb-6">任务列表</h3>
+                <div className="space-y-3">
+                  {jobs.map((job) => {
+                    const isActive = job.id === activeJob?.id
+                    const badgeClass =
+                      job.state === 'completed'
+                        ? 'bg-green-100 text-green-700'
+                        : job.state === 'error'
+                          ? 'bg-red-100 text-red-700'
+                          : 'bg-blue-100 text-blue-700'
+
+                    const statusText =
+                      job.state === 'uploading'
+                        ? '上传中'
+                        : job.state === 'processing'
+                          ? '处理中'
+                          : job.state === 'completed'
+                            ? '已完成'
+                            : '失败'
+
+                    return (
+                      <button
+                        key={job.id}
+                        onClick={() => setActiveJobId(job.id)}
+                        className={`w-full text-left rounded-2xl border p-4 transition-colors ${isActive ? 'border-blue-300 bg-blue-50/40' : 'border-slate-200 bg-white/50 hover:bg-slate-50'}`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-medium text-slate-700 truncate">{job.fileName}</p>
+                            {job.errorMessage && (
+                              <p className="text-sm text-red-600 mt-1">{job.errorMessage}</p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className={`text-xs px-3 py-1 rounded-full ${badgeClass}`}>{statusText}</span>
+                            {job.state === 'completed' && (
+                              <span className="text-xs text-slate-500">共 {job.result?.totalCount ?? '-'} 页</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="mt-3">
+                          <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
+                            <div
+                              className="h-full progress-bar rounded-full transition-all duration-300"
+                              style={{ width: `${job.progress}%` }}
+                            />
+                          </div>
+                          <p className="text-slate-500 text-sm mt-2">{job.progress}%</p>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* 当前任务预览 */}
+              {activeResult && (
+                <div className="glass-card rounded-3xl p-6 md:p-8">
+                  <h3 className="text-xl font-semibold text-slate-700 mb-6">预览图效果</h3>
+
+                  {/* 封面大图 */}
+                  <div className="rounded-2xl overflow-hidden shadow-xl mb-8 bg-white">
+                    <img
+                      src={`${API_BASE}${activeResult.coverUrl}`}
+                      alt="封面"
+                      className="w-full h-auto"
+                    />
+                  </div>
+
+                  {/* 幻灯片网格 */}
+                  <div className={`grid grid-cols-2 ${gridColumnsClass} gap-4`}>
+                    {activeResult.slides.map((slide, index) => (
+                      <div
+                        key={slide.id}
+                        className="preview-item rounded-xl overflow-hidden shadow-lg bg-white border border-slate-100"
+                        style={{ animationDelay: `${index * 50}ms` }}
+                      >
+                        <img
+                          src={`${API_BASE}${slide.url}`}
+                          alt={`幻灯片 ${index + 1}`}
+                          className="w-full aspect-video object-cover"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </main>
