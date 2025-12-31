@@ -64,11 +64,13 @@ async function initLibreOffice() {
 // PPT转图片
 async function convertPPTToImages(
   pptPath: string,
-  outputDir: string
+  outputDir: string,
+  taskId: string
 ): Promise<string[]> {
   await initLibreOffice()
 
-  const tempDir = path.join(outputDir, 'temp')
+  // 并发批量处理时必须隔离临时目录，否则会出现不同任务互相覆盖/清理导致图片损坏
+  const tempDir = path.join(outputDir, 'temp', taskId)
   await fs.mkdir(tempDir, { recursive: true })
 
   // 步骤1: PPT转PDF
@@ -247,7 +249,7 @@ export async function processPPT(
     await fs.mkdir(outputDir, { recursive: true })
 
     // 转换PPT为图片
-    const slidePaths = await convertPPTToImages(pptPath, outputDir)
+    const slidePaths = await convertPPTToImages(pptPath, outputDir, taskId)
 
     if (slidePaths.length === 0) {
       throw new Error('未能提取任何幻灯片')
@@ -269,7 +271,7 @@ export async function processPPT(
     console.log(`✅ 任务 ${taskId} 完成，共 ${slidePaths.length} 张幻灯片`)
 
     // 清理临时文件
-    const tempDir = path.join(outputDir, 'temp')
+    const tempDir = path.join(outputDir, 'temp', taskId)
     try {
       await fs.rm(tempDir, { recursive: true, force: true })
     } catch {
