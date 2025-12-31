@@ -4,7 +4,7 @@ import path from 'path'
 import fs from 'fs/promises'
 import sharp from 'sharp'
 import { setTaskStatus } from './taskManager.js'
-import { fileURLToPath } from 'url'
+import { fileURLToPath, pathToFileURL } from 'url'
 
 const execAsync = promisify(exec)
 const __filename = fileURLToPath(import.meta.url)
@@ -73,12 +73,20 @@ async function convertPPTToImages(
   const tempDir = path.join(outputDir, 'temp', taskId)
   await fs.mkdir(tempDir, { recursive: true })
 
+  // LibreOffice 并发时会共享用户配置目录，容易互相锁死/写失败；为每个任务隔离 UserInstallation
+  const userProfileDir = path.join(tempDir, 'lo-profile')
+  await fs.mkdir(userProfileDir, { recursive: true })
+  const userProfileUrl = pathToFileURL(userProfileDir).href
+
   // 步骤1: PPT转PDF
-  const pdfCommand = `"${libreOfficePath}" --headless --convert-to pdf --outdir "${tempDir}" "${pptPath}"`
+  const pdfCommand =
+    `"${libreOfficePath}" --headless --nologo --nofirststartwizard --norestore ` +
+    `-env:UserInstallation=${userProfileUrl} ` +
+    `--convert-to pdf --outdir "${tempDir}" "${pptPath}"`
   try {
     await execAsync(pdfCommand)
   } catch (error: any) {
-    console.error('LibreOffice PDF转换错误:', error)
+    console.error('LibreOffice PDF转换错误:', error?.stderr || error)
     throw new Error('PPT转PDF失败')
   }
 
