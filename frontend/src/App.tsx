@@ -393,10 +393,10 @@ function App() {
           {jobs.length > 0 && (
             <div className="space-y-8">
               {/* 操作栏 */}
-              <div className="glass-card rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
+              <div className="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center">
-                    <svg className="w-5 h-5 text-blue-600" fill="none" viewBox="0 0 24 24" strokeWidth={2}>
+                    <svg className="w-5 h-5 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                     </svg>
                   </div>
@@ -411,9 +411,9 @@ function App() {
                 <div className="flex gap-3">
                   <button
                     onClick={reset}
-                    className="px-6 py-3 rounded-xl border border-slate-200 text-slate-600 font-medium hover:bg-slate-50 transition-colors inline-flex items-center gap-2"
+                    className="px-6 py-3 rounded-xl border border-slate-200 text-slate-600 font-medium hover:bg-slate-50 transition-colors inline-flex items-center justify-center gap-2"
                   >
-                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={2}>
+                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
                     </svg>
                     新的转换
@@ -421,13 +421,13 @@ function App() {
                   <button
                     onClick={downloadZip}
                     disabled={zipDownloading || completedJobs.length === 0 || hasRunningJobs}
-                    className={`px-6 py-3 rounded-xl border font-medium transition-colors inline-flex items-center gap-2 ${
+                    className={`px-6 py-3 rounded-xl border font-medium transition-colors inline-flex items-center justify-center gap-2 ${
                       zipDownloading || completedJobs.length === 0 || hasRunningJobs
                         ? 'border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed'
                         : 'border-slate-200 text-slate-700 hover:bg-slate-50'
                     }`}
                   >
-                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={2}>
+                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1" />
                     </svg>
                     {zipDownloading ? '正在打包...' : '批量打包下载ZIP'}
@@ -435,9 +435,9 @@ function App() {
                   {activeJob?.state === 'completed' && (
                     <button
                       onClick={() => downloadPreview(activeJob)}
-                      className="btn-primary inline-flex items-center gap-2"
+                      className="btn-primary inline-flex items-center justify-center gap-2"
                     >
-                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={2}>
+                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                       </svg>
                       下载当前预览图
@@ -446,96 +446,114 @@ function App() {
                 </div>
               </div>
 
-              {/* 任务列表 */}
-              <div className="glass-card rounded-3xl p-6 md:p-8">
-                <h3 className="text-xl font-semibold text-slate-700 mb-6">任务列表</h3>
-                <div className="space-y-3">
-                  {jobs.map((job) => {
-                    const isActive = job.id === activeJob?.id
-                    const badgeClass =
-                      job.state === 'completed'
-                        ? 'bg-green-100 text-green-700'
-                        : job.state === 'error'
-                          ? 'bg-red-100 text-red-700'
-                          : 'bg-blue-100 text-blue-700'
+              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-6">
+                {/* 主要预览区域（优先占据首屏） */}
+                <div className="order-1">
+                  {activeResult ? (
+                    <div className="glass-card rounded-3xl p-5 md:p-6">
+                      <div className="flex items-center justify-between gap-3 mb-4">
+                        <h3 className="text-lg font-semibold text-slate-700">预览图效果</h3>
+                        <p className="text-sm text-slate-400 truncate">
+                          {activeJob?.fileName}
+                        </p>
+                      </div>
 
-                    const statusText =
-                      job.state === 'uploading'
-                        ? '上传中'
-                        : job.state === 'processing'
-                          ? '处理中'
-                          : job.state === 'completed'
-                            ? '已完成'
-                            : '失败'
-
-                    return (
-                      <button
-                        key={job.id}
-                        onClick={() => setActiveJobId(job.id)}
-                        className={`w-full text-left rounded-2xl border p-4 transition-colors ${isActive ? 'border-blue-300 bg-blue-50/40' : 'border-slate-200 bg-white/50 hover:bg-slate-50'}`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="font-medium text-slate-700 truncate">{job.fileName}</p>
-                            {job.errorMessage && (
-                              <p className="text-sm text-red-600 mt-1">{job.errorMessage}</p>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <span className={`text-xs px-3 py-1 rounded-full ${badgeClass}`}>{statusText}</span>
-                            {job.state === 'completed' && (
-                              <span className="text-xs text-slate-500">共 {job.result?.totalCount ?? '-'} 页</span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="mt-3">
-                          <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
-                            <div
-                              className="h-full progress-bar rounded-full transition-all duration-300"
-                              style={{ width: `${job.progress}%` }}
-                            />
-                          </div>
-                          <p className="text-slate-500 text-sm mt-2">{job.progress}%</p>
-                        </div>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* 当前任务预览 */}
-              {activeResult && (
-                <div className="glass-card rounded-3xl p-6 md:p-8">
-                  <h3 className="text-xl font-semibold text-slate-700 mb-6">预览图效果</h3>
-
-                  {/* 封面大图 */}
-                  <div className="rounded-2xl overflow-hidden shadow-xl mb-8 bg-white">
-                    <img
-                      src={`${API_BASE}${activeResult.coverUrl}`}
-                      alt="封面"
-                      className="w-full h-auto"
-                    />
-                  </div>
-
-                  {/* 幻灯片网格 */}
-                  <div className={`grid grid-cols-2 ${gridColumnsClass} gap-4`}>
-                    {activeResult.slides.map((slide, index) => (
-                      <div
-                        key={slide.id}
-                        className="preview-item rounded-xl overflow-hidden shadow-lg bg-white border border-slate-100"
-                        style={{ animationDelay: `${index * 50}ms` }}
-                      >
+                      {/* 封面大图 */}
+                      <div className="rounded-2xl overflow-hidden shadow-xl mb-6 bg-white">
                         <img
-                          src={`${API_BASE}${slide.url}`}
-                          alt={`幻灯片 ${index + 1}`}
-                          className="w-full aspect-video object-cover"
+                          src={`${API_BASE}${activeResult.coverUrl}`}
+                          alt="封面"
+                          className="w-full h-auto"
                         />
                       </div>
-                    ))}
+
+                      {/* 幻灯片网格 */}
+                      <div className={`grid grid-cols-2 ${gridColumnsClass} gap-4`}>
+                        {activeResult.slides.map((slide, index) => (
+                          <div
+                            key={slide.id}
+                            className="preview-item rounded-xl overflow-hidden shadow-lg bg-white border border-slate-100"
+                            style={{ animationDelay: `${index * 50}ms` }}
+                          >
+                            <img
+                              src={`${API_BASE}${slide.url}`}
+                              alt={`幻灯片 ${index + 1}`}
+                              className="w-full aspect-video object-cover"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="glass-card rounded-3xl p-5 md:p-6">
+                      <h3 className="text-lg font-semibold text-slate-700 mb-2">预览图效果</h3>
+                      <p className="text-slate-400 text-sm">选择右侧任务查看预览</p>
+                    </div>
+                  )}
+                </div>
+
+                {/* 任务列表（紧凑侧栏） */}
+                <div className="order-2 lg:order-2 lg:sticky lg:top-6">
+                  <div className="glass-card rounded-3xl p-4">
+                    <div className="flex items-center justify-between gap-3 mb-3">
+                      <h3 className="text-sm font-semibold text-slate-700">任务列表</h3>
+                      <p className="text-xs text-slate-400">
+                        {jobs.filter(j => j.state === 'completed').length}/{jobs.length}
+                      </p>
+                    </div>
+
+                    <div className="space-y-2 max-h-[55vh] overflow-auto pr-1">
+                      {jobs.map((job) => {
+                        const isActive = job.id === activeJob?.id
+                        const badgeClass =
+                          job.state === 'completed'
+                            ? 'bg-green-100 text-green-700'
+                            : job.state === 'error'
+                              ? 'bg-red-100 text-red-700'
+                              : 'bg-blue-100 text-blue-700'
+
+                        const statusText =
+                          job.state === 'uploading'
+                            ? '上传'
+                            : job.state === 'processing'
+                              ? '处理'
+                              : job.state === 'completed'
+                                ? '完成'
+                                : '失败'
+
+                        return (
+                          <button
+                            key={job.id}
+                            onClick={() => setActiveJobId(job.id)}
+                            className={`w-full text-left rounded-2xl border px-3 py-2 transition-colors ${
+                              isActive ? 'border-blue-300 bg-blue-50/40' : 'border-slate-200 bg-white/50 hover:bg-slate-50'
+                            }`}
+                            title={job.fileName}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-sm font-medium text-slate-700 truncate">{job.fileName}</p>
+                              <span className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full ${badgeClass}`}>{statusText}</span>
+                            </div>
+
+                            {job.errorMessage && (
+                              <p className="text-xs text-red-600 mt-1 line-clamp-2">{job.errorMessage}</p>
+                            )}
+
+                            <div className="mt-2">
+                              <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                <div
+                                  className="h-full progress-bar rounded-full transition-all duration-300"
+                                  style={{ width: `${job.progress}%` }}
+                                />
+                              </div>
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
                 </div>
-              )}
+              </div>
             </div>
           )}
         </main>
