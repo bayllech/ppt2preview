@@ -42,12 +42,15 @@ function App() {
   const [jobs, setJobs] = useState<Job[]>([])
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
   const [globalErrorMessage, setGlobalErrorMessage] = useState<string>('')
+  const [zipDownloading, setZipDownloading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dragCounterRef = useRef(0)
   const progressTimersRef = useRef<Map<string, number>>(new Map())
 
   const activeJob = jobs.find(j => j.id === activeJobId) ?? jobs[0] ?? null
   const activeResult = activeJob?.result ?? null
+  const completedJobs = jobs.filter(j => j.state === 'completed' && j.taskId)
+  const hasRunningJobs = jobs.some(j => j.state === 'uploading' || j.state === 'processing')
 
   // 预览展示（前端布局）与“下载预览图”（后端合成大图）必须保持一致的列数，
   // 这里优先使用后端返回的 gridColumns，避免响应式断点导致下载与预览不一致。
@@ -246,6 +249,32 @@ function App() {
     }
   }
 
+  const downloadZip = async () => {
+    if (completedJobs.length === 0) return
+    if (hasRunningJobs) {
+      setGlobalErrorMessage('仍有任务在处理中，请等待全部完成后再打包下载')
+      return
+    }
+
+    setGlobalErrorMessage('')
+    setZipDownloading(true)
+    try {
+      const taskIds = completedJobs.map(j => j.taskId!).join(',')
+      const url = `${API_BASE}/download/zip?taskIds=${encodeURIComponent(taskIds)}&t=${Date.now()}`
+
+      // 触发浏览器下载（避免fetch拿blob导致大文件内存占用）
+      const a = document.createElement('a')
+      a.href = url
+      a.download = ''
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+    } finally {
+      // 给浏览器一点时间开始下载
+      window.setTimeout(() => setZipDownloading(false), 800)
+    }
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/50">
       {/* 背景装饰 */}
@@ -388,6 +417,20 @@ function App() {
                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
                     </svg>
                     新的转换
+                  </button>
+                  <button
+                    onClick={downloadZip}
+                    disabled={zipDownloading || completedJobs.length === 0 || hasRunningJobs}
+                    className={`px-6 py-3 rounded-xl border font-medium transition-colors inline-flex items-center gap-2 ${
+                      zipDownloading || completedJobs.length === 0 || hasRunningJobs
+                        ? 'border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed'
+                        : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1" />
+                    </svg>
+                    {zipDownloading ? '正在打包...' : '批量打包下载ZIP'}
                   </button>
                   {activeJob?.state === 'completed' && (
                     <button

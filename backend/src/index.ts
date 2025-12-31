@@ -4,6 +4,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import uploadRoutes from './routes/upload.js'
 import previewRoutes from './routes/preview.js'
+import downloadRoutes from './routes/download.js'
 import { startOutputCleaner } from './services/outputCleaner.js'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -34,6 +35,7 @@ app.use('/output', express.static(path.join(__dirname, '../../output'), {
 // 路由
 app.use('/upload', uploadRoutes)
 app.use('/status', previewRoutes)
+app.use('/download', downloadRoutes)
 
 // output/uploads 目录清理：
 // - 默认按TTL定期清理（避免磁盘无限增长）

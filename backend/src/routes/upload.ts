@@ -4,6 +4,7 @@ import path from 'path'
 import { v4 as uuidv4 } from 'uuid'
 import { fileURLToPath } from 'url'
 import { taskQueue } from '../services/taskQueue.js'
+import { setTaskStatus } from '../services/taskManager.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -65,6 +66,7 @@ router.post('/', upload.single('file'), async (req, res) => {
     // 异步处理PPT转换（不阻塞响应）
     const { processPPT } = await import('../services/pptProcessor.js')
     taskQueue.enqueue(async () => {
+      await setTaskStatus(taskId, { status: 'processing', result: { originalName: req.file!.originalname } })
       await processPPT(taskId, req.file!.path, req.file!.originalname)
     })
 
@@ -97,6 +99,7 @@ router.post('/batch', upload.array('files'), async (req, res) => {
     const { processPPT } = await import('../services/pptProcessor.js')
     for (const t of tasks) {
       taskQueue.enqueue(async () => {
+        await setTaskStatus(t.taskId, { status: 'processing', result: { originalName: t.originalName } })
         await processPPT(t.taskId, t.path, t.originalName)
       })
     }

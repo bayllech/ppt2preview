@@ -35,6 +35,6 @@ class TaskQueue {
   }
 }
 
-const TASK_CONCURRENCY = Number.parseInt(process.env.TASK_CONCURRENCY || '1', 10)
+// 默认并发为2：批量转换时吞吐更高；如机器性能一般可设为1
+const TASK_CONCURRENCY = Number.parseInt(process.env.TASK_CONCURRENCY || '2', 10)
 export const taskQueue = new TaskQueue({ concurrency: TASK_CONCURRENCY })
-

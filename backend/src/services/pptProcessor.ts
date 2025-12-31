@@ -261,7 +261,8 @@ export async function processPPT(
       status: 'completed',
       result: {
         ...result,
-        totalCount: slidePaths.length
+        totalCount: slidePaths.length,
+        originalName
       }
     })
 

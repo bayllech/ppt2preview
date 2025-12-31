@@ -157,4 +157,11 @@ ISC
 - `OUTPUT_TTL_MINUTES`：文件保留分钟数，默认 `60`
 - `OUTPUT_CLEAN_INTERVAL_MINUTES`：清理间隔分钟数，默认 `10`
 - `OUTPUT_CLEAR_ON_START`：是否启动时直接清空 `output/` 与 `uploads/`，默认 `false`
-- `TASK_CONCURRENCY`：转换任务并发数（批量上传会排队执行），默认 `1`
+- `TASK_CONCURRENCY`：转换任务并发数（批量上传会排队执行），默认 `2`
+
+## 批量打包下载（ZIP）
+
+前端在批量任务全部完成后，可一键打包下载 ZIP（每个 PPT 对应一张合成预览图）。
+
+后端接口：
+- `GET /download/zip?taskIds=...`：`taskIds` 用逗号分隔，例如 `a,b,c`
